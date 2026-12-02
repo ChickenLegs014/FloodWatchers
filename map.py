@@ -22,59 +22,7 @@ zoom = 10
 # API
 alerts_url = "https://api.weather.gov/alerts/active/"
 
-# Zip code of each state's capital
-zip_code_abbreviations = {
-    "Alabama" : "36104",
-    "Alaska" : "99801",
-    "Arizona" : "85001",
-    "Arkansas" : "72201",
-    "California" : "95814",
-    "Colorado" : "80202",
-    "Connecticut" : "06103",
-    "Delaware" : "19901",
-    "Florida" : "32301",
-    "Georgia" : "30303",
-    "Hawaii" : "96813",
-    "Idaho" : "83702",
-    "Illinois" : "62701",
-    "Indiana" : "46204",
-    "Iowa" : "50309",
-    "Kansas" : "66603",
-    "Kentucky" : "40601",
-    "Louisiana" : "70802",
-    "Maine" : "04330",
-    "Maryland" : "21401",
-    "Massachusetts" : "02201",
-    "Michigan" : "48933",
-    "Minnesota" : "55102",
-    "Mississippi" : "39205",
-    "Missouri" : "65101",
-    "Montana" : "59623",
-    "Nebraska" : "68502",
-    "Nevada" : "89701",
-    "New Hampshire" : "03301",
-    "New Jersey" : "08606",
-    "New Mexico" : "87501",
-    "New York" : "12207",
-    "North Carolina" : "27601",
-    "North Dakota" : "58501",
-    "Ohio" : "43215",
-    "Oklahoma" : "73102",
-    "Oregon" : "97301",
-    "Pennsylvania" : "17101",
-    "Rhode Island" : "02903",
-    "South Carolina" : "29217",
-    "South Dakota" : "57501",
-    "Tennessee" : "37219",
-    "Texas" : "78701",
-    "Utah" : "84111",
-    "Vermont" : "05602",
-    "Virginia" : "23219",
-    "Washington" : "98507",
-    "West Virginia" : "25301",
-    "Wisconsin" : "53703",
-    "Wyoming" : "82001",
-}
+zip_url = "https://api.zippopotam.us/us/"
 
 # Latitude and longitude of each state
 state_coordinates = {
@@ -358,8 +306,40 @@ async def load_alerts():
         # Add warning text to warnings
         warnings.appendChild(warning.text)
 
-# finds the state typed in the search box either the name, state abbreviation, or zip code and moves the map there
-def search_location():
+# looks at a 5 digit zip code with the API
+async def search_zip(zip_code):
+    status = document.querySelector("#status")
+    status.innerText = "Searching..."
+
+    try:
+        response = await fetch(zip_url + zip_code)
+
+        # The API gives an error when the zip code does not exist
+        if not response.ok:
+            status.innerText = f"Could not find zip code {zip_code}"
+            return
+
+        data = await response.json()
+        place = data["places"][0]
+
+        lat = float(place["latitude"])
+        lon = float(place["longitude"])
+        label = place["place name"] + ", " + place["state"]
+
+    except Exception as error:
+        print("Could not search zip code:", error)
+        status.innerText = "Could not search zip code"
+        return
+
+    # Keep the current zoom level, and fill in the Latitude and Longitude boxes
+    document.querySelector("#latitude").value = lat
+    document.querySelector("#longitude").value = lon
+    map.setView(to_js([lat, lon]), map.getZoom())
+
+    status.innerText = f"Showing {label}"
+
+# finds the state (name or abbreviation) or zip code typed in the search box and moves the map there
+async def search_location():
     status = document.querySelector("#status")
     text = document.querySelector("#zip").value.strip()
 
@@ -367,17 +347,19 @@ def search_location():
         status.innerText = "Enter a state name, abbreviation, or zip code"
         return
 
-    # Matches a state name, state abbreviation, or zip codes
     found_state = None
-    for state_name, zip_code in zip_code_abbreviations.items():
-        if (text.lower() == state_name.lower()
-                or text.upper() == state_abbreviations[state_name]
-                or text == zip_code):
+    for state_name, abbreviation in state_abbreviations.items():
+        if text.lower() == state_name.lower() or text.upper() == abbreviation:
             found_state = state_name
             break
 
+    # 5 digit zip code is looked up with the API
+    if found_state is None and len(text) == 5 and text.isdigit():
+        await search_zip(text)
+        return
+
     if found_state is None:
-        status.innerText = f"Could not find {text}. Try a state name, state abbreviation like NM, or a state capital zip code"
+        status.innerText = f"Could not find {text}. Try a state name, state abbreviation like NM, or a 5 digit zip code"
         return
 
     # Gets the state's coordinates from state_coordinates
@@ -393,14 +375,14 @@ def search_location():
 
 # Search button
 @when("click", "#zip-button")
-def search_clicked(event):
-    search_location()
+async def search_clicked(event):
+    await search_location()
 
 # pressing Enter also searches
 @when("keydown", "#zip")
-def search_enter_pressed(event):
+async def search_enter_pressed(event):
     if event.key == "Enter":
-        search_location()
+        await search_location()
 
 # what the controls get changed it updates the map
 @when("input", ".control")
@@ -421,5 +403,4 @@ output_div = document.querySelector("#main")
 
 main()
 
-# Await is so the map works while alerts are downloading.
-await load_alerts()
+load_alerts()
